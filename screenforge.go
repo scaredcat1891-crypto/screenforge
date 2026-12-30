@@ -115,6 +115,8 @@ func (f *Frame) recordEncode(d time.Duration) {
 // Capturer owns one stream and supports concurrent control methods. Call
 // Close after use. Err reports a terminal source error after the channel closes.
 // CloseContext bounds the wait, while cleanup continues on the owning thread.
+// Keep window message loops responsive. Do not block the target's UI thread
+// waiting for a frame or for Close, as window painting is synchronous.
 type Capturer interface {
 	Start(ctx context.Context, cfg Config) (<-chan Frame, error)
 	RequestFull() error
