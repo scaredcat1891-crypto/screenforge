@@ -56,6 +56,9 @@ func dimensions(w, h int) bool {
 }
 
 func (p *Processor) process(s Surface, ts time.Time, opaque bool) (Frame, bool, error) {
+	if p == nil || p.free == nil {
+		return Frame{}, false, ErrInvalidConfig
+	}
 	iw, ih := s.Rect.Dx(), s.Rect.Dy()
 	if s.Rect.Empty() || !dimensions(iw, ih) || s.Format > BGRA || !validLayout(iw, ih, s.Stride, len(s.Pixels)) {
 		return Frame{}, false, ErrInvalidFrame
@@ -75,14 +78,14 @@ func (p *Processor) process(s Surface, ts time.Time, opaque bool) (Frame, bool, 
 	full := p.force || reset
 	p.dirty = p.dirty[:0]
 	if !full {
-		p.dirty = dirtyRects(p.dirty, src, p.prev, w, h, stride, p.cfg.DirtyCell)
+		p.dirty = diffRects(p.dirty, src, p.prev, w, h, stride, p.cfg.DirtyCell, opaque, maxDirty)
 		if len(p.dirty) == 0 {
 			return Frame{}, false, nil
 		}
 		// Limit metadata on pathological pixel-scale checkerboards.
-		if len(p.dirty) > 4096 {
+		if len(p.dirty) > maxDirty {
 			full = true
-			p.dirty = nil
+			p.dirty = p.dirty[:0]
 		}
 	}
 	if reset {

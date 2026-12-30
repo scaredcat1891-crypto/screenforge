@@ -18,6 +18,30 @@ func validLayout(w, h, stride, length int) bool {
 // local to the image. Each run of dirty tiles extends the previous band only
 // if both horizontal edges match, so the cover is exact and non-overlapping.
 func dirtyRects(dst []image.Rectangle, cur, prev []byte, width, height, stride, cell int) []image.Rectangle {
+	return diffRects(dst, cur, prev, width, height, stride, cell, false, 0)
+}
+
+const maxDirty = 4096
+
+// Windows DIB alpha is reserved. The raw comparison is fastest for identical
+// rows. If only alpha varies, preserve the displayed RGB baseline.
+func equalPixels(a, b []byte, opaque bool) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if !opaque {
+		return false
+	}
+	for len(a) >= 8 {
+		if (binary.LittleEndian.Uint64(a)^binary.LittleEndian.Uint64(b))&0x00ffffff00ffffff != 0 {
+			return false
+		}
+		a, b = a[8:], b[8:]
+	}
+	return len(a) == 0 || (binary.LittleEndian.Uint32(a)^binary.LittleEndian.Uint32(b))&0xffffff == 0
+}
+
+func diffRects(dst []image.Rectangle, cur, prev []byte, width, height, stride, cell int, opaque bool, limit int) []image.Rectangle {
 	dst = dst[:0]
 	if len(prev) == 0 {
 		return append(dst, image.Rect(0, 0, width, height))
@@ -48,14 +72,14 @@ func dirtyRects(dst []image.Rectangle, cur, prev []byte, width, height, stride, 
 		for y := top; y < bottom && count < cols; y++ {
 			off := y * stride
 			a, b := cur[off:off+rowBytes], prev[off:off+rowBytes]
-			if bytes.Equal(a, b) {
+			if equalPixels(a, b, opaque) {
 				continue
 			}
 			for i, dirty := range marked {
 				if !dirty {
 					x := i * cell
 					end := x + min(cell, width-x)
-					if !bytes.Equal(a[x*4:end*4], b[x*4:end*4]) {
+					if !equalPixels(a[x*4:end*4], b[x*4:end*4], opaque) {
 						marked[i] = true
 						count++
 					}
@@ -82,6 +106,9 @@ func dirtyRects(dst []image.Rectangle, cur, prev []byte, width, height, stride, 
 				dst[k].Max.Y = bottom
 			} else {
 				dst = append(dst, image.Rect(first*cell, top, xend, bottom))
+				if limit > 0 && len(dst) > limit {
+					return dst
+				}
 				last[first] = len(dst)
 			}
 		}
