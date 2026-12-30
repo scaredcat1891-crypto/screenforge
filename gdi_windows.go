@@ -128,12 +128,19 @@ func (d *dib) screen(r image.Rectangle) error {
 	if dc == 0 {
 		return winFailure("GetDC", e)
 	}
-	const srccopy, captureblt = 0x00CC0020, 0x40000000
-	ok, _, e := syscall.SyscallN(bitBlt.Addr(), d.dc, 0, 0, uintptr(d.width), uintptr(d.height), dc, uintptr(r.Min.X), uintptr(r.Min.Y), srccopy|captureblt)
-	err := flush()
+	err := transfer(d.dc, dc, r)
 	if ret, _, code := syscall.SyscallN(releaseDC.Addr(), 0, dc); ret == 0 {
 		err = errors.Join(err, winFailure("ReleaseDC", code))
 	}
+	return err
+}
+
+// transfer completes queued writes before the memory DC is read by Go.
+func transfer(dst, dc uintptr, r image.Rectangle) error {
+	const srccopy, captureblt = 0x00CC0020, 0x40000000
+	ok, _, e := syscall.SyscallN(bitBlt.Addr(), dst, 0, 0, uintptr(r.Dx()), uintptr(r.Dy()), dc, uintptr(r.Min.X), uintptr(r.Min.Y), srccopy|captureblt)
+	err := flush()
+
 	if ok == 0 {
 		return errors.Join(winFailure("BitBlt", e), err)
 	}

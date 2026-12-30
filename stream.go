@@ -22,6 +22,7 @@ type backend interface {
 var errGeometryChanged = errors.New("screenforge: geometry changed during paint")
 
 type stream struct {
+	ownThread         bool
 	open              func(Target) (backend, error)
 	m                 *metrics
 	mu                sync.Mutex
@@ -37,7 +38,9 @@ func New() (Capturer, error) {
 	if !nativeSupported {
 		return nil, ErrUnsupported
 	}
-	return newStream(openNative), nil
+	c := newStream(openNative)
+	c.ownThread = true
+	return c, nil
 }
 
 func newStream(open func(Target) (backend, error)) *stream {
@@ -101,7 +104,11 @@ func (c *stream) Start(ctx context.Context, cfg Config) (<-chan Frame, error) {
 }
 
 func (c *stream) run(ctx context.Context, cfg Config, p *Processor, out chan Frame, ready chan<- error) {
-	runtime.LockOSThread()
+	if c.ownThread {
+		// USER can initialize a per-thread message queue. Keep that state out
+		// of the runtime pool by letting the locked OS thread exit with run.
+		runtime.LockOSThread()
+	}
 	b, err := c.open(cfg.Target)
 	ready <- err
 	var cleanup error
@@ -109,7 +116,6 @@ func (c *stream) run(ctx context.Context, cfg Config, p *Processor, out chan Fra
 		err = c.capture(ctx, cfg.MinInterval, p, b, out)
 		cleanup = b.close()
 	}
-	runtime.UnlockOSThread()
 	c.mu.Lock()
 	c.terminal, c.cleanup = err, cleanup
 	c.stopped = true
