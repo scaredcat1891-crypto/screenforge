@@ -7,7 +7,8 @@ import (
 	"image/jpeg"
 	"io"
 	"sync"
-	"time"
+
+	"github.com/scaredcat1891-crypto/screenforge/internal/clock"
 )
 
 // Encoder synchronously writes a frame. Implementations must respect Stride,
@@ -34,8 +35,8 @@ func (f *Frame) Encode(w io.Writer, enc Encoder) error {
 	if f == nil {
 		return errEncodeFrame
 	}
-	started := time.Now()
-	defer func() { f.recordEncode(time.Since(started)) }()
+	started := clock.Now()
+	defer func() { f.recordEncode(clock.Since(started)) }()
 	if enc == nil {
 		return JPEG{}.Encode(w, f)
 	}

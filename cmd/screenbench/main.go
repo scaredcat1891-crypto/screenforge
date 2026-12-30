@@ -17,6 +17,7 @@ import (
 	"time"
 
 	sf "github.com/scaredcat1891-crypto/screenforge"
+	"github.com/scaredcat1891-crypto/screenforge/internal/clock"
 )
 
 var sizes = []image.Point{{X: 1366, Y: 768}, {X: 1920, Y: 1080}, {X: 2560, Y: 1440}}
@@ -138,6 +139,10 @@ func measure(o options, size image.Point, scenario string) (result, error) {
 		return true, err
 	}
 
+	meterClock, err := clock.New()
+	if err != nil {
+		return result{}, err
+	}
 	times := make([]time.Duration, o.n)
 	// Warm up the initial keyframe, a delta, and a return to the baseline.
 	for i := 0; i <= 2; i++ {
@@ -156,11 +161,14 @@ func measure(o options, size image.Point, scenario string) (result, error) {
 	meter.cpuTime() // resolve lazy imports outside the allocation sample
 	runtime.ReadMemStats(&before)
 	cpu0 := meter.cpuTime()
-	start := time.Now()
+	start := meterClock.Now()
 	for i := range times {
-		t := time.Now()
+		t := meterClock.Now()
 		ok, err := attempt(i + 1)
-		times[i] = time.Since(t)
+		times[i] = meterClock.Since(t)
+		if times[i] < 0 {
+			return result{}, errors.New("invalid latency sample")
+		}
 		if err != nil {
 			return result{}, err
 		}
@@ -168,7 +176,10 @@ func measure(o options, size image.Point, scenario string) (result, error) {
 			r.delivered++
 		}
 	}
-	r.elapsed = time.Since(start)
+	r.elapsed = meterClock.Since(start)
+	if r.elapsed <= 0 {
+		return result{}, errors.New("invalid elapsed time")
+	}
 	cpu1 := meter.cpuTime()
 	runtime.ReadMemStats(&after)
 	r.rss = residentBytes()
